@@ -4,7 +4,20 @@ What is left to build, in order. Portfolio demo on synthetic data — no PHI pos
 [`system-map.md`](./system-map.md) is what the pieces are, [`deployment.md`](./deployment.md) is
 where they run.
 
-**Status:** 2026-10-01.
+**Status:** 2026-10-12.
+
+---
+
+## Next — triage
+
+The MVP line is built, so the next work is not a feature. It is **observability, error logging and
+error handling**: measure latency as percentiles, make every failure visible (including the agent-side
+ones Sentry drops today), decide what each failure does to the call, and drive all of it with
+synthetic calls and injected faults. [`roadmap-triage.md`](./roadmap-triage.md) is the plan and the
+order; this file stays the record of what is left to build.
+
+Order: latency → error logging → error handling → fault injection and drills → alerting and runbook.
+After it, pick between 5b·3 and `services/comms/` (both under 6+ below) by who the demo is for.
 
 ---
 
@@ -368,10 +381,13 @@ Independent of each other; reorder freely.
   call belongs here. Promoted out of the unordered pile because a stranger on mobile data losing
   the call at question 7 is the most likely way Phase 3's own Done criterion fails in front of
   someone we are trying to impress — and the hash chain is more work and demonstrates less.
+  **Now scheduled:** it is §3 of [`roadmap-triage.md`](./roadmap-triage.md), ordered by what the
+  fault-injection drills (§4) find rather than by intuition.
 - **Agent studio** — form, red flags, authored test pairs, no runner.
 - **Post-call queue** — summarisation and structured extraction after a call. pgmq.
 - **Audio retention** — Supabase Storage + a deletion schedule.
-- **`store-metrics`** — closed set of typed fields, nothing medical.
+- **`store-metrics`** — closed set of typed fields, nothing medical. Triage §1–2 is its first
+  user: `metrics.turn_latency` and the error counters, durations, counts, ids and error types only.
 - **Attribute-based access control** — rules over relationships (clinician ↔ patient ↔ practice)
   instead of roles. Wanted by the first of these to arrive: a second practice on one deployment,
   the studio's split between safety leads and clinicians, or break-glass access with an audit
@@ -379,7 +395,8 @@ Independent of each other; reorder freely.
   now: Phase 1 gave `db.py` one pooled *service* connection, and RLS wants per-request identity on
   the connection (`set local`). That trade is to be made deliberately, not discovered.
 - **`services/comms/`** — reminders, then telephony: an outbound call to a patient who never opens
-  an email. This is the route the product is really for; the link is the stand-in.
+  an email. This is the route the product is really for; the link is the stand-in. Large; chosen
+  against 5b·3 after triage, not before it.
 
 Out of scope: a patient app with accounts, which is what photo capture would need.
 
