@@ -67,6 +67,17 @@ def test_the_goodbye_belongs_in_the_last_tool_call(protocol):
 
 
 @published
+def test_a_no_to_a_content_question_is_an_answer(protocol):
+    """`s_7909d495`: "No." to the closing question was read as a non-answer
+    twice, because the prompt only said what a bare yes was not. Three asks."""
+    text = system_prompt(protocol, synthetic_interview())
+    if "wanting content" in text:
+        assert "no or nothing is" in text
+        assert "I want to talk more about my pain" in text
+        assert "Never ask again after a no" in text
+
+
+@published
 def test_the_prompt_does_not_restate_what_code_enforces(protocol):
     """The safety break, the escalation routes and the tool matrix are enforced
     before and around generation. Restating them as prose implies the model is

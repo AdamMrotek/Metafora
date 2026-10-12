@@ -54,7 +54,8 @@ def _field_catalog(protocol: ProtocolVersion) -> str:
         if q.expects_content:
             line += (
                 "\n  wants what they have to say, not whether they have"
-                " something: a bare yes is not an answer here"
+                " something: a yes, or a topic with nothing said about it, is"
+                " not an answer here; no or nothing is — record it"
             )
         return line
 
@@ -154,13 +155,30 @@ def system_prompt(protocol: ProtocolVersion, interview: QueuedInterview) -> str:
             "",
             "Some fields above are marked as wanting content. Those questions are"
             " phrased as",
-            'yes/no and are not: "yes" means the patient has something to tell you,'
-            " and you have",
-            "not been told it yet. That is case 2 — do not call update_intake, just"
-            " ask them what",
-            "it is, and record what they say on the turn after. If you ask and they"
-            " still give you",
-            "nothing, record what they did say and move on.",
+            "yes/no and are not. The patient's answer is one of three things:",
+            '- They have something to say and have not said it: "yes", or only a'
+            " topic or an",
+            '  intention, like "I want to talk more about my pain" or "there\'s'
+            ' something about',
+            '  my medication". That is case 2 — do not call update_intake. Ask them'
+            " to say more,",
+            "  and record what they say on the turn after.",
+            '- They have said it: any answer with the thing itself in it, however'
+            " short, such as",
+            '  "my pain is worse at night". Record it.',
+            '- They have nothing: "no", "nothing", "that\'s all". That is a complete'
+            " answer. Record",
+            "  it, and say goodbye in `message_next` if it is the last question.",
+            "",
+            "Set `detail` to say which of the three it was: `not_yet`, `given` or"
+            " `none`. When you",
+            "mean to ask for more, call update_intake with `not_yet` and ask in"
+            " `message_next` —",
+            "the system will hold the record until they have answered.",
+            "",
+            "Ask for more once. If they still give you nothing concrete, record what"
+            " they did say",
+            "and move on. Never ask again after a no.",
         ]
 
     if any(q.capture.type == "enum" for q in questions):

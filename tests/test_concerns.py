@@ -328,8 +328,8 @@ def test_a_protocol_that_authors_neither_gets_only_what_every_turn_needs():
     """Nothing is asked of a model that has nothing to answer with. What is left
     is the turn itself: the field, the words, and what to say next."""
     params = schema(WARMUP_V1)
-    assert set(params["properties"]) == {"field", "value", "message_next"}
-    assert params["required"] == ["field", "value", "message_next"]
+    assert set(params["properties"]) == {"field", "value", "detail", "message_next"}
+    assert params["required"] == ["field", "value", "detail", "message_next"]
 
 
 def test_the_answer_and_flag_enums_are_closed_by_the_protocol():
@@ -351,7 +351,7 @@ def test_the_answer_and_flag_enums_are_closed_by_the_protocol():
         "qf_closing_concern",
         "none",
     ]
-    assert params["required"] == ["field", "value", "flag", "message_next"]
+    assert params["required"] == ["field", "value", "flag", "detail", "message_next"]
 
 
 @pytest.mark.parametrize("protocol", list(PROTOCOLS.values()), ids=lambda p: p.id)

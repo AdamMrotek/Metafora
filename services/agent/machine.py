@@ -317,6 +317,27 @@ class InterviewMachine:
             }
             required.append("flag")
 
+        if any(s.question.expects_content for s in self.states):
+            # The model's own judgement of a thing no list can hold: an answer
+            # that says there is something to tell, or names only what it is
+            # about ("I want to talk about my pain"), without telling it.
+            # Required for the reason `flag` is — said, not forgotten — and read
+            # in `tools._is_thin`, which holds the bound on how often it can
+            # send the patient back.
+            properties["detail"] = {
+                "type": "string",
+                "enum": ["given", "not_yet", "none"],
+                "description": (
+                    "Only for a question that wants what the patient has to say. "
+                    "`not_yet` if they say they have something, or name only a "
+                    "topic, without saying what it is about it (\"yes\", \"I want to "
+                    "talk about my pain\"); `given` if the thing itself is in "
+                    "their answer; `none` if they have nothing to add (\"no\"). "
+                    "`given` for any other question."
+                ),
+            }
+            required.append("detail")
+
         # Required, and last, so the model writes the sentence *after* it has
         # settled what it is recording. The two arrive together: what the
         # patient hears next is a property of the answer just given, and the

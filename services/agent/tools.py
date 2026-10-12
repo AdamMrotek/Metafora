@@ -109,7 +109,7 @@ async def dispatch(
         )
         return {"ok": False, "error": reason}
 
-    thin = _is_thin(machine, field, value)
+    thin = _is_thin(machine, field, value, args.get("detail"))
     if thin is not None:
         writer.append(
             ToolCalled(name=tool_name, args=args, authorised=False, reason=thin)
@@ -166,7 +166,9 @@ def _normalise(value: str) -> str:
     return " ".join(value.lower().translate(_PUNCTUATION).split())
 
 
-def _is_thin(machine: InterviewMachine, field: str, value: str) -> str | None:
+def _is_thin(
+    machine: InterviewMachine, field: str, value: str, detail: Any = None
+) -> str | None:
     """The refusal reason for an answer that is only an acknowledgement, or None.
 
     Some questions read as yes/no and ask for content — the closing one above
@@ -179,8 +181,9 @@ def _is_thin(machine: InterviewMachine, field: str, value: str) -> str | None:
 
     Which question those are is the author's to declare, not ours to infer:
     `Question.expects_content`. Two bounds keep this from becoming a model of
-    its own — it fires only on an exact whole-string match, so any answer with a
-    fact in it passes untouched, and only once per question (`machine.press`),
+    its own — it fires only on a whole-string affirmation or when the model itself
+    says the detail is `not_yet`, so an answer the model judges to have a fact
+    in it passes untouched, and only once per question (`machine.press`),
     so a patient who says "yeah" twice is recorded as having said it rather than
     asked a third time.
 
@@ -193,7 +196,11 @@ def _is_thin(machine: InterviewMachine, field: str, value: str) -> str | None:
         return None
     if not state.question.expects_content:
         return None
-    if _normalise(value) not in AFFIRMATIONS:
+    # Two ways in. The floor is the whole-string list, which needs no model; the
+    # rest is the model's own word, `detail="not_yet"`, for the answer no list
+    # can hold — "I want to talk about my pain" announces and does not tell. An
+    # absent `detail` is `given`: losing a field to a missing argument is worse.
+    if _normalise(value) not in AFFIRMATIONS and detail != "not_yet":
         return None
     if not machine.press(field):
         return None

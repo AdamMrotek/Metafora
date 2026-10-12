@@ -409,3 +409,48 @@ async def test_re_sending_the_same_word_does_not_spend_the_allowance():
     assert first["ok"] is False
     assert again["ok"] is False, "the patient has still not been asked twice"
     assert machine.captured["anything_else"] is None
+
+
+# ─── an answer that announces without telling: the model's call ──────────────
+
+
+async def _at_the_closing_question():
+    machine, writer, wire = setup()
+    await call(machine, writer, wire)
+    assert machine.current.question.field_key == "anything_else"
+    return machine, writer, wire
+
+
+def _closing(value, detail):
+    return json.dumps({"field": "anything_else", "value": value, "detail": detail})
+
+
+async def test_an_answer_the_model_calls_not_yet_is_held_once():
+    """`s_56ea464b`: "Yes, I want to talk about my pain." was recorded as the
+    closing answer and hung up on a patient who had not yet said it. No list
+    holds that — the model says so, through `detail`, and code holds the line."""
+    machine, writer, wire = await _at_the_closing_question()
+    value = "Yes, I want to talk about my pain."
+
+    held = await call(machine, writer, wire, arguments=_closing(value, "not_yet"))
+    assert held["ok"] is False
+    assert machine.captured["anything_else"] is None
+
+    # They answer; the model may be wrong about that one too, and it is bounded.
+    again = await call(machine, writer, wire, arguments=_closing("it hurts at night", "not_yet"))
+    assert again == {"ok": True, "recorded": "anything_else"}
+    assert machine.complete
+
+
+async def test_given_and_none_are_recorded_straight_away():
+    for detail in ("given", "none"):
+        machine, writer, wire = await _at_the_closing_question()
+        result = await call(machine, writer, wire, arguments=_closing("no", detail))
+        assert result["ok"] is True
+
+
+def test_detail_is_in_the_schema_only_when_a_question_wants_content():
+    machine = InterviewMachine(WARMUP_V1)
+    props = machine.tool_definitions()[0]["parameters"]
+    assert props["properties"]["detail"]["enum"] == ["given", "not_yet", "none"]
+    assert "detail" in props["required"]
