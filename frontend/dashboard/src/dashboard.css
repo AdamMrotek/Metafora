@@ -14,7 +14,7 @@
 @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.72)}}
 
 /* ─── the app, rendered ─────────────────────────────────────────────────── */
-.app{min-width:860px; max-width:100%; background:var(--bg); border:1px solid var(--line); border-radius:var(--r-sm); overflow:hidden; font-size:var(--t-sm)}
+.app{min-width:860px; max-width:100%; background:var(--bg); border:1px solid var(--line); border-radius:var(--r-sm); overflow:clip; font-size:var(--t-sm)}
 .chrome{display:flex; align-items:center; gap:var(--s-6); padding:var(--s-4) var(--s-5); border-bottom:1px solid var(--line); background:var(--surface)}
 .wordmark{font-weight:700; letter-spacing:-.03em; font-size:var(--t-base)}
 .chrome nav{display:flex; gap:var(--s-5); color:var(--fg-4); font-size:var(--t-xs)}
@@ -624,3 +624,66 @@ textarea.fld__v, select.fld__v { font: inherit; font-size: var(--t-xs); width: 1
   min-width: 42px;
   text-align: center;
 }
+
+/* ─── Studio ────────────────────────────────────────────────────────────────
+   Not from the frozen spec: the studio has none. Built from the same tokens and
+   the same components (`.panel`, `.toolbar`, `.fld`, `.pill`, `.tabs`), so it
+   reads as the same product rather than a second one. */
+.studio-actions { white-space: nowrap }
+.studio-actions .act-link { margin-right: var(--s-4) }
+.studio-btn {
+  background: var(--surface); color: var(--fg-2); border: 1px solid var(--line); font: inherit;
+  font-size: var(--t-xs); font-weight: 500; padding: 5px var(--s-3); border-radius: var(--r-xs); cursor: pointer;
+}
+.studio-btn:hover:not(:disabled) { border-color: var(--line-strong); color: var(--fg) }
+.studio-btn:disabled { opacity: .5; cursor: default }
+.btn-grad:disabled { opacity: .45; cursor: default }
+
+.ed { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--s-6); align-items: start }
+.ed-main { display: flex; flex-direction: column; gap: var(--s-5); min-width: 0 }
+.ed-side { position: sticky; top: var(--s-4); max-height: calc(100vh - var(--s-8)); display: flex; flex-direction: column }
+.ed-side .panel { display: flex; flex-direction: column; min-height: 0 }
+.ed-body { padding: 0 var(--s-5) var(--s-5); display: flex; flex-direction: column; gap: var(--s-4) }
+.ed-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--s-4) }
+.ed-fld { padding: 0 }
+.ed-area { resize: vertical; font-family: inherit; width: 100% }
+.ed-note { margin: 0; font-size: var(--t-xs); color: var(--fg-4); line-height: 1.55; max-width: 70ch }
+.ed-card { border: 1px solid var(--line); padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-4); background: var(--inset) }
+.ed-card--flag { background: var(--surface); border-left: 3px solid var(--accent-line) }
+.ed-card--fixed { background: var(--sunken) }
+.ed-card__h { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3) }
+.ed-card__h b { font-weight: 600; color: var(--fg); font-size: var(--t-sm) }
+.ed-order { display: inline-flex; gap: var(--s-1) }
+.ed-add { align-self: flex-start }
+.ed-foot { display: flex; justify-content: flex-end }
+.ed-ticks { display: flex; flex-direction: column; gap: var(--s-3); justify-content: center }
+.ed-tick { display: flex; gap: var(--s-2); align-items: flex-start; font-size: var(--t-xs); color: var(--fg-2); cursor: pointer }
+.ed-tick input { margin-top: 2px }
+.ed-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center }
+.ed-chip-in { flex: 1; min-width: 160px }
+.ed-x { border: 0; background: none; color: inherit; cursor: pointer; font: inherit; padding: 0 0 0 2px }
+.ed-tab { background: none; border: 0; border-bottom: 2px solid transparent; font: inherit; font-size: var(--t-xs); cursor: pointer }
+.ed-tab.tab--on { border-bottom-color: var(--accent) }
+.ed-sidebody { padding: var(--s-4); overflow: auto; min-height: 120px }
+.ed-issues + .ed-issues { margin-top: var(--s-4) }
+.ed-issues ul { list-style: none; margin: var(--s-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-3) }
+.ed-issue { font-size: var(--t-xs); color: var(--fg-3); line-height: 1.45; padding-left: var(--s-3); border-left: 2px solid var(--warn-line) }
+.ed-issue--bad { border-left-color: var(--danger-line) }
+.ed-issue b { display: block; color: var(--fg-2); font-weight: 600; margin-bottom: 2px }
+.ed-heard { margin: 0; padding-left: var(--s-5); display: flex; flex-direction: column; gap: var(--s-3); font-size: var(--t-sm); color: var(--fg-2); line-height: 1.5 }
+.ed-prompt { margin: 0; white-space: pre-wrap; font-family: var(--font-mono); font-size: var(--t-2xs); color: var(--fg-3); line-height: 1.55 }
+@media (max-width: 1100px) {
+  .ed { grid-template-columns: 1fr }
+  .ed-side { position: static; max-height: none }
+}
+
+.ed input.fld__v, .ed select.fld__v, .ed textarea.fld__v {
+  width: 100%; box-sizing: border-box; font: inherit; font-size: var(--t-xs); color: var(--fg-2);
+  background: var(--surface); line-height: 1.5;
+}
+.ed input.fld__v:focus-visible, .ed select.fld__v:focus-visible, .ed textarea.fld__v:focus-visible {
+  border-color: var(--accent); outline: none;
+}
+.ed-grid > .fld { min-width: 0 }
+.studio-actions .act-link { font-size: var(--t-xs) }
+.ed-tab { white-space: nowrap }

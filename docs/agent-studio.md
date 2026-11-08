@@ -1,7 +1,9 @@
 # Agent studio — `frontend/studio/`
 
-The build-side half of the product. **Not built yet** — `frontend/studio/` does
-not exist. The design spec `docs/ux/agent-studio.html` is much bigger than this;
+The build-side half of the product. **Superseded as a description of what exists:** the
+studio was built as a screen inside `frontend/dashboard`, not as `frontend/studio/` — see
+[`studio-overview.md`](./studio-overview.md). What follows is the original scope and rationale,
+and still says some things that are no longer true (that accounts and storage do not exist). The design spec `docs/ux/agent-studio.html` is much bigger than this;
 what follows is the scope we actually want first. See
 [`next-features-overview.md`](./next-features-overview.md) for the open decisions.
 

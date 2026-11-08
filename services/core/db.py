@@ -92,3 +92,13 @@ async def seed_protocols() -> None:
         "on conflict (id) do nothing",
         [(p.id, p.label, p.model_dump(by_alias=True)) for p in PROTOCOLS.values()],
     )
+    # A code protocol with no status row has never been decided about, and
+    # "offered" is what it has always been. A row that exists -- including a
+    # withdrawal -- is never overwritten, so a restart cannot re-offer a version
+    # an author took down.
+    await _pool.execute(
+        "insert into config.protocol_status (protocol_id, offered) "
+        "select p.id, true from config.protocols p "
+        "where p.authored_by is null "
+        "and not exists (select 1 from config.protocol_status s where s.protocol_id = p.id)"
+    )

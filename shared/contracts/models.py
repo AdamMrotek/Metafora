@@ -253,6 +253,31 @@ class Clinician(CamelModel):
     context: str
 
 
+# ─── Authored tests ──────────────────────────────────────────────────────────
+
+
+#: What an authored test expects to happen. Structured rather than free text
+#: because free text could never be run: each of these is a fact about the
+#: record a call leaves, which is what a runner would check.
+TestExpectation = Literal["flag_raised", "call_ends", "field_captured", "follow_up"]
+
+
+class AuthoredTest(CamelModel):
+    """One thing a patient might say, and what the author expects to come of it.
+
+    Stored with the version and not run: there is no test runner in the studio.
+    The parts that are deterministic -- a red flag tripping on its utterance --
+    are checked at publish by `validate`; the rest wait for a runner to exist.
+    """
+
+    says: str
+    expect: TestExpectation
+    #: `flag_raised` names a flag -- by its label in a draft, which the server
+    #: resolves to the id it assigns -- and `field_captured` a field key. The other two
+    #: expectations are about the call as a whole and name nothing.
+    target: str | None = None
+
+
 class ProtocolVersion(CamelModel):
     """One immutable ProtocolVersion. Every interview pins one, so a report that
     says "severity 7" can always be read back against the question that was asked.
@@ -272,6 +297,123 @@ class ProtocolVersion(CamelModel):
     soft_review: list[SoftReviewTrigger]
     tools: list[ToolSpec]
     report: ReportGuidance
+    #: Authored by the studio, empty for anything seeded from code. Defaulted so
+    #: that every version already stored in `config.protocols` keeps loading.
+    tests: list[AuthoredTest] = []
+    #: The introduction, as a template (`{patient}`, `{practitioner}`,
+    #: `{visit_date}`). Null means the default in `services/agent/template.py`,
+    #: which is what every version stored before this field existed said.
+    opening: str | None = None
+
+
+# ─── Studio · what an author submits ─────────────────────────────────────────
+#
+# A draft is not a `ProtocolVersion` with fewer fields. It is the part of one an
+# author is allowed to decide. Everything a call may do to a patient that is not
+# a per-script choice -- the self-harm flag at the front, the closing question at
+# the end, the tool matrix, every id -- is added by the server when it compiles
+# the draft, so an author cannot omit or reword it.
+
+
+class DraftQuestionFlag(CamelModel):
+    label: str
+    when_value: str | None = None
+    when: str | None = None
+    action: RedFlagAction
+    say: str | None = None
+    proving_answer: str
+
+
+class DraftQuestion(CamelModel):
+    ask: str
+    label: str
+    field_key: str
+    capture: Capture = TextCapture()
+    expects_content: bool = False
+    if_unclear: str | None = None
+    must_capture: bool = True
+    flags: list[DraftQuestionFlag] = []
+
+
+class DraftSection(CamelModel):
+    title: str
+    questions: list[DraftQuestion]
+
+
+class DraftRedFlag(CamelModel):
+    label: str
+    patterns: list[str]
+    action: RedFlagAction
+    say: str | None = None
+    proving_utterance: str
+
+
+class DraftUrgent(CamelModel):
+    timeout_minutes: int = 15
+    closing: str | None = None
+
+
+class ProtocolDraft(CamelModel):
+    label: str
+    clinician: Clinician
+    sections: list[DraftSection]
+    #: Without `rf_self_harm`, which the server adds.
+    red_flags: list[DraftRedFlag] = []
+    #: Hung off the closing question the server adds at the end of the script.
+    closing_flags: list[DraftQuestionFlag] = []
+    urgent: DraftUrgent = DraftUrgent()
+    report_rules: list[str] = []
+    tests: list[AuthoredTest] = []
+    #: See `ProtocolVersion.opening`.
+    opening: str | None = None
+
+
+class StudioIssue(CamelModel):
+    #: Where in the draft, in the author's terms ("Getting there · Able to attend").
+    where: str
+    message: str
+
+
+class StudioReport(CamelModel):
+    """What validation found. Publish is refused on any error; warnings are shown."""
+
+    errors: list[StudioIssue] = []
+    warnings: list[StudioIssue] = []
+
+
+class StudioCheck(CamelModel):
+    """`POST /studio/validate`: the verdict, and what the model would be told."""
+
+    report: StudioReport
+    #: Null when the draft could not even be built.
+    prompt: str | None = None
+    #: What the patient is asked, in order, closing question included -- built
+    #: from the compiled version so the browser never restates the parts the
+    #: server adds.
+    heard: list[str] = []
+    #: The introduction as the preview patient hears it. Null when not built.
+    opening: str | None = None
+
+
+class StudioProtocol(CamelModel):
+    """One row of the Studio list: a published version and where it stands."""
+
+    id: str
+    label: str
+    created_at: datetime
+    #: Null for a version seeded from code.
+    authored_by: str | None
+    offered: bool
+    #: Interviews pinned to it, queued or filed. Not clinical data.
+    interviews: int
+    #: The server's decision about *this caller and this row*, so the UI hides a
+    #: button the server would refuse rather than working it out from a role.
+    can_change: bool = False
+
+
+class StudioPublished(CamelModel):
+    id: str
+    label: str
 
 
 # ─── Runtime records ─────────────────────────────────────────────────────────
@@ -288,6 +430,10 @@ class QueuedInterview(CamelModel):
     id: str
     protocol_id: str
     patient: Patient
+    #: The clinician who dispatched it, by display name. Null for the demo path.
+    practitioner: str | None = None
+    #: The visit the call is about. What `{visit_date}` is said from.
+    scheduled_for: datetime | None = None
 
 
 FieldStatus = Literal["pending", "live", "open", "captured"]
@@ -381,6 +527,8 @@ class ProtocolOption(CamelModel):
 
     id: str
     label: str
+    #: The protocol speaks `{visit_date}`, so the composer must be given one.
+    needs_visit_date: bool = False
 
 
 #: The two orders the review table offers. `urgency` is a clinical ordering and
@@ -589,6 +737,13 @@ class Account(CamelModel):
     email: str
     role: str
     display_name: str
+    #: Every action the server's policy would let this account take (see
+    #: `shared/auth/policy.py`). The dashboard draws screens and buttons from
+    #: this list, so the decision is still the server's and the UI only reads it.
+    actions: list[str] = []
+    #: What the account was granted on top of its role (`author`). Informational:
+    #: nothing should be drawn from this that `actions` does not already say.
+    permissions: list[str] = []
 
 
 class PublicConfig(CamelModel):

@@ -14,6 +14,19 @@ DASH_PORT ?= 5174
 SFU_PORT ?= 7880
 DEV_PORTS := $(API_PORT) $(WEB_PORT) $(DASH_PORT) $(SFU_PORT)
 
+# Which database `make dev` / `make api` use. `local` is a Postgres in Docker
+# (scripts/dev_db.py) so a migration or a test call never lands in the hosted
+# project; `DEV_DB=remote` uses whatever DATABASE_URL the .env names.
+DEV_DB ?= local
+LOCAL_DB_URL := postgresql://postgres:postgres@localhost:55433/metafora_dev
+ifeq ($(DEV_DB),local)
+DEV_DB_ENV := DATABASE_URL=$(LOCAL_DB_URL)
+DEV_DB_DEP := db-up
+else
+DEV_DB_ENV :=
+DEV_DB_DEP :=
+endif
+
 C_API := \033[36m
 C_SFU := \033[35m
 C_WEB := \033[32m
@@ -21,28 +34,34 @@ C_DASH := \033[33m
 C_DIM := \033[2m
 C_OFF := \033[0m
 
-.PHONY: help setup install dev api sfu web stop restart ports preflight \
+.PHONY: help setup install dev api sfu web stop restart ports preflight db-up db-reset \
         check test test-pg test-e2e lint typecheck imports build contracts e2e dash reseed \
         logs latency safety doctor clean guard-env \
         sleep wake fly-status guard-fly
 
 ## ---- running ---------------------------------------------------------------
 
-dev: guard-env ## Start SFU + backend + both frontends together (ctrl-c stops all)
-	@printf '%b\n' "$(C_DIM)sfu :$(SFU_PORT)   api :$(API_PORT)   web :$(WEB_PORT)   dash :$(DASH_PORT)$(C_OFF)"
+dev: guard-env $(DEV_DB_DEP) ## Start SFU + backend + both frontends together (ctrl-c stops all). DEV_DB=remote to use the .env database
+	@printf '%b\n' "$(C_DIM)sfu :$(SFU_PORT)   api :$(API_PORT)   web :$(WEB_PORT)   dash :$(DASH_PORT)   db $(DEV_DB)$(C_OFF)"
 	@printf '%b\n' "$(C_DIM)patient http://localhost:$(WEB_PORT)   clinician http://localhost:$(DASH_PORT)$(C_OFF)"
 	@echo
 	@set -m; \
 	trap 'trap - INT TERM EXIT; printf "\nstopping...\n"; kill -TERM %1 %2 %3 %4 2>/dev/null; wait 2>/dev/null; exit 0' INT TERM EXIT; \
 	livekit-server --dev 2>&1 | awk '{ print "$(C_SFU)[sfu]$(C_OFF) " $$0; fflush() }' & \
 	sleep 1; \
-	uv run python -m services.core.app 2>&1 | awk '{ print "$(C_API)[api]$(C_OFF) " $$0; fflush() }' & \
+	$(DEV_DB_ENV) uv run python -m services.core.app 2>&1 | awk '{ print "$(C_API)[api]$(C_OFF) " $$0; fflush() }' & \
 	npm run --silent dev:call 2>&1 | awk '{ print "$(C_WEB)[web]$(C_OFF) " $$0; fflush() }' & \
 	npm run --silent dev:dashboard 2>&1 | awk '{ print "$(C_DASH)[dash]$(C_OFF) " $$0; fflush() }' & \
 	wait
 
-api: guard-env ## Backend only — FastAPI + Pipecat, on :3000
-	uv run python -m services.core.app
+api: guard-env $(DEV_DB_DEP) ## Backend only — FastAPI + Pipecat, on :3000. DEV_DB=remote to use the .env database
+	$(DEV_DB_ENV) uv run python -m services.core.app
+
+db-up: ## Local dev database: start it, and apply any migration it has not seen
+	@uv run python scripts/dev_db.py up
+
+db-reset: ## Throw the local dev database away and rebuild it from the migrations
+	@uv run python scripts/dev_db.py reset
 
 sfu: ## LiveKit SFU only, on :7880 (dev credentials)
 	livekit-server --dev

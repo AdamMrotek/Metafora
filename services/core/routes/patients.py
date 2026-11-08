@@ -7,7 +7,7 @@ so "own" is a `where` clause rather than a migration run under a live dashboard.
 from fastapi import APIRouter, Depends, Query
 
 from services.core import reads
-from shared.auth import READS_THE_RECORD, ClinicalReader, require_role
+from shared.auth import ClinicalReader, require
 from shared.contracts.models import PatientSummary
 
 # The guard is declared twice on purpose. On the router it is the standing
@@ -18,7 +18,7 @@ from shared.contracts.models import PatientSummary
 # membership test and not a second round trip.
 router = APIRouter(
     tags=["clinical"],
-    dependencies=[Depends(require_role(*READS_THE_RECORD))],
+    dependencies=[Depends(require("record.read"))],
 )
 
 

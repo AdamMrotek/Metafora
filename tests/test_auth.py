@@ -54,6 +54,18 @@ GUARDED = [
     ("GET", "/interviews/iv_anything/ledger"),
 ]
 
+#: The studio's routes, behind a different door. Held apart from `GUARDED`
+#: because the question about them is the opposite one: a clinician is refused
+#: here and an author is not.
+STUDIO = [
+    ("POST", "/studio/validate"),
+    ("POST", "/studio/protocols"),
+    ("GET", "/studio/protocols"),
+    ("GET", "/studio/protocols/proto_anything"),
+    ("POST", "/studio/protocols/proto_anything/withdraw"),
+    ("POST", "/studio/protocols/proto_anything/offer"),
+]
+
 
 # ─── a signing key, and a key set served from memory ─────────────────────────
 
@@ -127,13 +139,19 @@ class Directory:
 
     def __init__(self, accounts: dict[str, str] | None = None) -> None:
         self.accounts = accounts if accounts is not None else {CLINICIAN: "clinician"}
+        #: Permissions granted on top of a role, by address.
+        self.grants: dict[str, set[str]] = {}
 
     async def resolve(self, claims) -> CurrentUser:
         role = self.accounts.get(claims.email)
         if role is None:
             raise auth.Denied(f"{claims.email} is not a Metafora account")
         return CurrentUser(
-            email=claims.email, sub=claims.sub, role=role, display_name="Test Clinician"
+            email=claims.email,
+            sub=claims.sub,
+            role=role,
+            display_name="Test Clinician",
+            permissions=frozenset(self.grants.get(claims.email, ())),
         )
 
 
@@ -295,7 +313,7 @@ async def test_a_verified_stranger_is_told_why(door, signing_key, method, path):
 
 
 async def test_a_role_that_does_not_read_the_record_is_refused(door, signing_key):
-    """`require_role` is a set membership test, not a truthiness check on having
+    """the door is a set membership test, not a truthiness check on having
     an account at all."""
     door.accounts["billing@example.test"] = "billing"
 
@@ -344,17 +362,22 @@ async def test_a_seeded_clinician_gets_through(door, signing_key, monkeypatch):
 
 
 async def test_a_clinician_is_told_who_they_are(door, signing_key):
-    """`GET /me` reads no clinical data — it reports the identity `require_role`
+    """`GET /me` reads no clinical data — it reports the identity policy
     has already decided about, so the dashboard greets a person by name instead
     of deriving one from an email address."""
     response = await get("/me", token(signing_key))
 
     assert response.status_code == 200
-    assert response.json() == {
+    body = response.json()
+    assert {k: body[k] for k in ("email", "role", "displayName")} == {
         "email": CLINICIAN,
         "role": "clinician",
         "displayName": "Test Clinician",
     }
+    # The policy table read for this caller -- what the dashboard draws from.
+    assert "record.read" in body["actions"]
+    assert not any(a.startswith("studio.") for a in body["actions"])
+    assert body["permissions"] == []
 
 
 async def test_me_does_not_hand_back_the_auth_id(door, signing_key):
@@ -564,3 +587,101 @@ async def test_the_email_is_lowered_so_one_mailbox_is_one_account(door, signing_
 
     assert (await get("/interviews", mixed_case)).status_code == 200
     assert seen == [CLINICIAN]
+
+
+# ─── the studio's door ───────────────────────────────────────────────────────
+
+AUTHOR = "author@example.test"
+
+
+def make_author(door, email: str = AUTHOR, role: str = "clinician") -> None:
+    """An account holding the `author` permission. A permission, not a role: this
+    is a clinician who has been granted it."""
+    door.accounts[email] = role
+    door.grants[email] = {"author"}
+
+
+@pytest.mark.parametrize(("method", "path"), STUDIO)
+async def test_an_anonymous_caller_is_refused_by_the_studio(door, method, path):
+    assert (await call(method, path)).status_code == 401
+
+
+@pytest.mark.parametrize(("method", "path"), STUDIO)
+async def test_a_clinician_without_the_permission_cannot_use_the_studio(
+    door, signing_key, method, path
+):
+    """Reading the record does not carry the right to write a protocol."""
+    response = await call(method, path, token(signing_key))
+
+    assert response.status_code == 403
+    assert "author permission" in response.json()["error"]
+
+
+async def test_the_permission_adds_the_studio_and_takes_nothing_from_the_role(door, signing_key):
+    """One person, one account: a clinician who may also author."""
+    make_author(door)
+    bearer = token(signing_key, email=AUTHOR)
+
+    assert (await get("/me", bearer)).status_code == 200
+    # a record-side action, from the role (this one needs no database to answer)
+    assert (await get("/protocols", bearer)).status_code == 200
+    # a studio action, from the permission
+    assert (await get("/studio/protocols", bearer)).status_code != 403
+
+
+async def test_me_says_what_the_account_may_do_and_what_it_was_granted(door, signing_key):
+    make_author(door)
+
+    body = (await get("/me", token(signing_key, email=AUTHOR))).json()
+
+    assert body["role"] == "clinician"
+    assert body["permissions"] == ["author"]
+    assert "studio.publish" in body["actions"] and "record.read" in body["actions"]
+
+
+async def test_a_permission_does_not_make_an_account_with_no_role_a_reader(door, signing_key):
+    """The policy keeps the two apart even if an account somehow holds the grant
+    and no role that reads: the studio opens, the record does not."""
+    make_author(door, role="billing")
+    bearer = token(signing_key, email=AUTHOR)
+
+    assert (await get("/protocols", bearer)).status_code == 403
+    assert (await get("/studio/protocols", bearer)).status_code != 403
+
+
+async def test_a_studio_only_account_is_not_asked_to_be_a_clinician(door, signing_key):
+    make_author(door, role="billing")
+
+    response = await get("/me", token(signing_key, email=AUTHOR))
+
+    assert response.status_code == 200
+
+
+async def test_the_studio_door_is_passed_with_no_database_behind_it(door, signing_key):
+    """Past the door and into the handler: with no database that is a 503 from
+    the handler itself, which is not a 401 or a 403."""
+    make_author(door)
+
+    response = await get("/studio/protocols", token(signing_key, email=AUTHOR))
+
+    assert response.status_code == 503
+    assert "no database" in response.json()["error"]
+
+
+async def test_validate_needs_no_database(door, signing_key):
+    from services.agent.config.protocol import WARMUP_V1
+    from services.core import studio
+
+    make_author(door)
+    body = studio.to_draft(WARMUP_V1).model_dump(by_alias=True)
+
+    async with client() as http:
+        response = await http.post(
+            "/studio/validate",
+            json=body,
+            headers={"Authorization": f"Bearer {token(signing_key, email=AUTHOR)}"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["report"]["errors"] == []
+    assert "update_intake" in response.json()["prompt"]

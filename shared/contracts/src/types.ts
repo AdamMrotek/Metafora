@@ -158,6 +158,22 @@ export interface Clinician {
 }
 
 /**
+ * One thing a patient might say, and what the author expects to come of it.
+ *
+ * Stored with the version and not run: there is no test runner in the studio.
+ * The parts that are deterministic -- a red flag tripping on its utterance --
+ * are checked at publish by `validate`; the rest wait for a runner to exist.
+ */
+export interface AuthoredTest {
+  says: string;
+  expect: TestExpectation;
+  /** `flag_raised` names a flag -- by its label in a draft, which the server */
+  /** resolves to the id it assigns -- and `field_captured` a field key. The other two */
+  /** expectations are about the call as a whole and name nothing. */
+  target?: string;
+}
+
+/**
  * One immutable ProtocolVersion. Every interview pins one, so a report that
  * says "severity 7" can always be read back against the question that was asked.
  */
@@ -172,6 +188,111 @@ export interface ProtocolVersion {
   softReview: SoftReviewTrigger[];
   tools: ToolSpec[];
   report: ReportGuidance;
+  /** Authored by the studio, empty for anything seeded from code. Defaulted so */
+  /** that every version already stored in `config.protocols` keeps loading. */
+  tests: AuthoredTest[];
+  /** The introduction, as a template (`{patient}`, `{practitioner}`, */
+  /** `{visit_date}`). Null means the default in `services/agent/template.py`, */
+  /** which is what every version stored before this field existed said. */
+  opening?: string;
+}
+
+export interface DraftQuestionFlag {
+  label: string;
+  whenValue?: string;
+  when?: string;
+  action: RedFlagAction;
+  say?: string;
+  provingAnswer: string;
+}
+
+export interface DraftQuestion {
+  ask: string;
+  label: string;
+  fieldKey: string;
+  capture: Capture;
+  expectsContent: boolean;
+  ifUnclear?: string;
+  mustCapture: boolean;
+  flags: DraftQuestionFlag[];
+}
+
+export interface DraftSection {
+  title: string;
+  questions: DraftQuestion[];
+}
+
+export interface DraftRedFlag {
+  label: string;
+  patterns: string[];
+  action: RedFlagAction;
+  say?: string;
+  provingUtterance: string;
+}
+
+export interface DraftUrgent {
+  timeoutMinutes: number;
+  closing?: string;
+}
+
+export interface ProtocolDraft {
+  label: string;
+  clinician: Clinician;
+  sections: DraftSection[];
+  /** Without `rf_self_harm`, which the server adds. */
+  redFlags: DraftRedFlag[];
+  /** Hung off the closing question the server adds at the end of the script. */
+  closingFlags: DraftQuestionFlag[];
+  urgent: DraftUrgent;
+  reportRules: string[];
+  tests: AuthoredTest[];
+  /** See `ProtocolVersion.opening`. */
+  opening?: string;
+}
+
+export interface StudioIssue {
+  /** Where in the draft, in the author's terms ("Getting there · Able to attend"). */
+  where: string;
+  message: string;
+}
+
+/** What validation found. Publish is refused on any error; warnings are shown. */
+export interface StudioReport {
+  errors: StudioIssue[];
+  warnings: StudioIssue[];
+}
+
+/** `POST /studio/validate`: the verdict, and what the model would be told. */
+export interface StudioCheck {
+  report: StudioReport;
+  /** Null when the draft could not even be built. */
+  prompt?: string;
+  /** What the patient is asked, in order, closing question included -- built */
+  /** from the compiled version so the browser never restates the parts the */
+  /** server adds. */
+  heard: string[];
+  /** The introduction as the preview patient hears it. Null when not built. */
+  opening?: string;
+}
+
+/** One row of the Studio list: a published version and where it stands. */
+export interface StudioProtocol {
+  id: string;
+  label: string;
+  createdAt: string;
+  /** Null for a version seeded from code. */
+  authoredBy: string | null;
+  offered: boolean;
+  /** Interviews pinned to it, queued or filed. Not clinical data. */
+  interviews: number;
+  /** The server's decision about *this caller and this row*, so the UI hides a */
+  /** button the server would refuse rather than working it out from a role. */
+  canChange: boolean;
+}
+
+export interface StudioPublished {
+  id: string;
+  label: string;
 }
 
 export interface Patient {
@@ -184,6 +305,10 @@ export interface QueuedInterview {
   id: string;
   protocolId: string;
   patient: Patient;
+  /** The clinician who dispatched it, by display name. Null for the demo path. */
+  practitioner?: string;
+  /** The visit the call is about. What `{visit_date}` is said from. */
+  scheduledFor?: string;
 }
 
 /** One line of the "Notes so far" card, and one field on the review composer. */
@@ -254,6 +379,8 @@ export interface InterviewSummary {
 export interface ProtocolOption {
   id: string;
   label: string;
+  /** The protocol speaks `{visit_date}`, so the composer must be given one. */
+  needsVisitDate: boolean;
 }
 
 /**
@@ -448,6 +575,13 @@ export interface Account {
   email: string;
   role: string;
   displayName: string;
+  /** Every action the server's policy would let this account take (see */
+  /** `shared/auth/policy.py`). The dashboard draws screens and buttons from */
+  /** this list, so the decision is still the server's and the UI only reads it. */
+  actions: string[];
+  /** What the account was granted on top of its role (`author`). Informational: */
+  /** nothing should be drawn from this that `actions` does not already say. */
+  permissions: string[];
 }
 
 /**
@@ -587,6 +721,8 @@ export type Capture =
   | { type: 'number'; unit?: string }
   | { type: 'boolean' }
   | { type: 'date' };
+
+export type TestExpectation = 'flag_raised' | 'call_ends' | 'field_captured' | 'follow_up';
 
 export type FieldStatus = 'pending' | 'live' | 'open' | 'captured';
 

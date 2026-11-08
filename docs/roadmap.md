@@ -383,7 +383,9 @@ Independent of each other; reorder freely.
   someone we are trying to impress — and the hash chain is more work and demonstrates less.
   **Now scheduled:** it is §3 of [`roadmap-triage.md`](./roadmap-triage.md), ordered by what the
   fault-injection drills (§4) find rather than by intuition.
-- **Agent studio** — form, red flags, authored test pairs, no runner.
+- **Agent studio** — form, red flags, authored test pairs, no runner. Staged in
+  [`studio-roadmap.md`](./studio-roadmap.md): protocols read from the database, then
+  draft/compile/validate, then the `author` role and routes, then the editor in the dashboard.
 - **Post-call queue** — summarisation and structured extraction after a call. pgmq.
 - **Audio retention** — Supabase Storage + a deletion schedule.
 - **`store-metrics`** — closed set of typed fields, nothing medical. Triage §1–2 is its first

@@ -12,6 +12,7 @@ Python 3.12, `uv`. Two Vite/React frontends — the patient's and the clinician'
 | `make dev` | SFU + backend + both portals together (ctrl-c stops all) |
 | `make check` | test + lint + typecheck — everything CI runs |
 | `make test` | `uv run pytest` — no API key, no LiveKit needed |
+| `make db-up` / `db-reset` | the local dev Postgres (Docker, :55433) `make dev` uses; `DEV_DB=remote` for the `.env` database |
 | `make contracts` | regenerate `shared/contracts/src/*.ts` after editing a pydantic model |
 | `make stop` | free the dev ports (:3000 :5173 :5174 :7880) |
 
@@ -23,7 +24,7 @@ Always `uv run <cmd>`, never bare `python`/`pytest`.
 `/health`, and `/config`, which hands a browser the Supabase project and publishable key so
 neither frontend bakes one in — and the routes live in `routes/`, split by audience: `session.py` is the
 patient's and holds no credential, `interviews.py` + `patients.py` + `me.py` are the clinician's
-and every route is behind `require_role`. `lifecycle.py` is the call itself (join, speak, teardown, drain), shared by the
+and every route is behind a policy action (`shared/auth/policy.py`). `lifecycle.py` is the call itself (join, speak, teardown, drain), shared by the
 session router and `lifespan`. `store.py` live session handles here, the durable record in
 Postgres · `reads.py` the dashboard's SQL — every function takes a `CurrentUser`, and the
 review table is **ordered, searched, filtered and paged here**, never in the browser · `db.py` the only
@@ -41,7 +42,7 @@ interview id published from `lifecycle.py` off the gate's own callback · `sse.p
 shared by every such stream — heartbeat, disconnect, shutdown — with no idea what's flowing through
 it; `authorize` is a required keyword on it, run on every item, which is what keeps a generic
 transport from becoming the place an authorisation check goes missing. `interviews.py`'s stream
-route is the composition: `ClinicalReader` at the door, `sse.stream_events` for the wire, and
+route is the composition: `ClinicalReader` (the `record.read` action) at the door, `sse.stream_events` for the wire, and
 `reads.in_scope` as the `authorize` it's handed — filtered back down to `OWNED_BY` per subscriber
 there and nowhere upstream, because nothing above that route knows whose caseload a call is in.
 
@@ -60,7 +61,9 @@ there and nowhere upstream, because nothing above that route knows whose caseloa
 **`shared/auth/`** — every authorisation decision, and the only place one may live.
 `jwks.py` the project's public keys, cached by `kid`, one rate-limited refetch when a rotation
 arrives · `verify.py` ES256/RS256 only, issuer and audience always asserted · `accounts.py`
-`config.accounts` → `CurrentUser` · `deps.py` `require_role` / `ClinicalReader`. Knows nothing
+`config.accounts` → `CurrentUser` · `policy.py` **the permission table**: every action, the roles and the granted permissions (`author`) that
+may take it, and the attribute rules (`owns`, `_may_change_status`) plus the SQL scope `OWNED_BY` ·
+`deps.py` `require` / `allow` / `enforce`, which only ask `policy`. Knows nothing
 about this repo: `app.py`'s `lifespan` hands it its issuer, its keys and its directory.
 
 **`supabase/migrations/`** — the schema, applied. Four schemas (`clinical`, `transcript`,
@@ -137,8 +140,10 @@ a nudge to refetch, not a payload, and there is still no `notified_at` column.
    happen to be on the page. The tiles, the escalation band and the patients table's pills are
    `reads.overview` and `reads.patients` for that reason: the browser used to derive them from
    the review table's own fetch, which was right only while that fetch was the entire record.
-5. Every authorisation decision lives in `shared/auth/` — never an `if user.role == …` in a route
-   body. `require_role` yields a `CurrentUser` that the query functions in `reads.py` take as a
+5. Every authorisation decision lives in `shared/auth/policy.py` — never an `if user.role == …` in a
+   route body, and never a second copy of a rule (`reads.py` imports `OWNED_BY`, it does not restate it).
+   A route names an *action*; an action nobody defined fails at import; `tests/test_policy.py` calls
+   every route as an account that holds nothing and demands 403. `allow("…")` yields a `CurrentUser` that the query functions in `reads.py` take as a
    **parameter**, so identity reaches the SQL and not just the door. A system that checks the role
    at the door and then queries unscoped is the one that cannot be retrofitted.
 6. A patient never holds a credential. `POST /session` and its two siblings are unauthenticated by

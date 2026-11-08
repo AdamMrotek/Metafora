@@ -17,6 +17,7 @@ from pipecat.pipeline.runner import WorkerRunner
 
 from services.agent.pipeline import build_bot
 from services.agent.session_log import ErrorEvent, PatientJoined, RoomJoined
+from services.agent.template import opening_text, render
 from services.core import broadcaster
 from services.core.config import (
     GROQ_API_KEY,
@@ -148,13 +149,11 @@ async def _speak_opening(session: Session, bot) -> None:
     state = session.machine.current
     if state is None:
         return
-    clinician = session.protocol.clinician
+    protocol, interview = session.protocol, session.interview
     opening = " ".join(
         [
-            f"Hello {session.interview.patient.first_name}.",
-            f"{clinician.name} asked me to have a quick chat with you before your appointment.",
-            "Just talk normally, and jump in whenever you like.",
-            state.question.ask,
+            render(opening_text(protocol), protocol, interview),
+            render(state.question.ask, protocol, interview),
         ]
     )
     await bot.worker.queue_frames([TTSSpeakFrame(opening)])

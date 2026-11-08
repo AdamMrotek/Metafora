@@ -17,10 +17,10 @@ import re
 import uuid
 from typing import Any
 
-from services.agent.config.protocol import OFFERED
-from services.core import db, reads
-from services.core.reads import OWNED_BY, NotFound
-from shared.auth import CurrentUser
+from services.agent.template import uses_visit_date
+from services.core import db, protocols, reads
+from services.core.reads import NotFound
+from shared.auth import OWNED_BY, CurrentUser
 from shared.contracts.models import DispatchRequest, InterviewSummary
 
 #: What the assistant will say out loud in its first sentence, so it has to be
@@ -61,11 +61,16 @@ def _clean(request: DispatchRequest) -> tuple[str | None, str | None]:
 
 async def create_interview(user: CurrentUser, request: DispatchRequest) -> InterviewSummary:
     """Queue one interview, and return the row the review table draws for it."""
-    # `OFFERED`, not `PROTOCOLS`: a superseded version stays runnable and
-    # readable for the interviews already pinned to it, and is not something a
-    # new call may be queued against.
-    if request.protocol_id not in OFFERED:
+    # Offered, not merely published: a superseded or withdrawn version stays
+    # runnable and readable for the interviews already pinned to it, and is not
+    # something a new call may be queued against.
+    if not await protocols.is_offered(request.protocol_id):
         raise Refused(f"no protocol {request.protocol_id}")
+    # A protocol that says the visit date out loud cannot be sent without one:
+    # the alternative is a call that tells a patient the wrong day, or no day.
+    protocol = await protocols.get(request.protocol_id)
+    if protocol is not None and uses_visit_date(protocol) and request.scheduled_for is None:
+        raise Refused("this protocol speaks the visit date, so choose when the visit is")
     patient_id, first_name = _clean(request)
 
     pool = _pool()
@@ -105,12 +110,13 @@ async def create_interview(user: CurrentUser, request: DispatchRequest) -> Inter
         # is the only transition out of it and this is the row it will find.
         await conn.execute(
             "insert into clinical.interviews "
-            "(id, protocol_id, patient_id, status, scheduled_for) "
-            "values ($1, $2, $3, 'queued', $4)",
+            "(id, protocol_id, patient_id, status, scheduled_for, dispatched_by) "
+            "values ($1, $2, $3, 'queued', $4, $5)",
             interview_id,
             request.protocol_id,
             patient_id,
             request.scheduled_for,
+            user.email,
         )
 
     # Read back through the query the review table already uses, rather than

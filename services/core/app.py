@@ -34,7 +34,7 @@ from services.core.config import (
     SUPABASE_URL,
 )
 from services.core.lifecycle import drain
-from services.core.routes import experience, interviews, me, patients, session
+from services.core.routes import experience, interviews, me, patients, session, studio
 from services.core.store import live_sessions
 from shared import auth
 from shared.contracts.models import PublicConfig
@@ -173,6 +173,7 @@ app.include_router(interviews.router)
 app.include_router(patients.router)
 app.include_router(experience.router)
 app.include_router(me.router)
+app.include_router(studio.router)
 
 
 @app.exception_handler(HTTPException)

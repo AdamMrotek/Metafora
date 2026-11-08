@@ -12,9 +12,8 @@ from fastapi import APIRouter, HTTPException, Request
 from loguru import logger
 from pydantic import BaseModel
 
-from services.agent.config.protocol import PROTOCOLS
 from services.agent.session_log import ErrorEvent
-from services.core import lifecycle
+from services.core import lifecycle, protocols
 from services.core.config import (
     ACCEPTING_SESSIONS,
     ALLOW_DEMO_SESSIONS,
@@ -124,7 +123,7 @@ async def start_session(request: Request, body: SessionStart | None = None):
         # here for them to retry.
         raise HTTPException(404, SPENT_MESSAGE) from exc
 
-    protocol = PROTOCOLS.get(interview.protocol_id)
+    protocol = await protocols.get(interview.protocol_id)
     if protocol is None:
         raise HTTPException(500, f"unknown protocol {interview.protocol_id}")
 

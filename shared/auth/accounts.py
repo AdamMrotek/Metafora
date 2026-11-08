@@ -30,6 +30,10 @@ class CurrentUser:
     sub: str
     role: str
     display_name: str
+    #: What this account has been *granted* on top of its role -- `author` today.
+    #: Held in `config.accounts.permissions`, set by migration and never by the
+    #: application. Decisions about what they allow are `policy.py`'s.
+    permissions: frozenset[str] = frozenset()
 
 
 class Denied(Exception):
@@ -68,7 +72,8 @@ class PostgresAccounts:
             raise DirectoryUnavailable("no database — there is nowhere to look an account up")
 
         row = await pool.fetchrow(
-            "select email, sub, role, display_name from config.accounts where email = $1",
+            "select email, sub, role, display_name, permissions "
+            "from config.accounts where email = $1",
             claims.email,
         )
         if row is None:
@@ -91,4 +96,5 @@ class PostgresAccounts:
             sub=claims.sub,
             role=row["role"],
             display_name=row["display_name"],
+            permissions=frozenset(row["permissions"] or ()),
         )

@@ -68,7 +68,9 @@ export function Deployments() {
   const naming = patientId === 'new' ? firstName.trim() : patientId;
   const chosen = roster.find((p) => p.id === patientId);
   const who = patientId === 'new' ? firstName.trim() : (chosen?.firstName ?? '');
-  const ready = naming !== '' && protocolId !== '' && !sending;
+  // A protocol that says the visit date out loud is not sendable without one.
+  const needsDate = protocols.find((p) => p.id === protocolId)?.needsVisitDate ?? false;
+  const ready = naming !== '' && protocolId !== '' && (!needsDate || slot !== '') && !sending;
 
   async function send() {
     if (!ready) return;
@@ -173,7 +175,11 @@ export function Deployments() {
               onChange={(e) => setSlot(e.target.value)}
             />
             <span className="dep__note">
-              {slot ? 'the call is for this time' : 'optional · they can call whenever'}
+              {slot
+                ? 'the call is for this time'
+                : needsDate
+                  ? 'required · this protocol says the day of the visit'
+                  : 'optional · they can call whenever'}
             </span>
           </span>
 

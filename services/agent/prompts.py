@@ -31,6 +31,7 @@ code, before and around generation; they are deliberately not restated here as
 prose, because restating them would imply the model is what makes them hold.
 """
 
+from services.agent.template import practitioner, render
 from shared.contracts.models import ProtocolVersion, QueuedInterview
 
 
@@ -38,7 +39,7 @@ def _questions(protocol: ProtocolVersion) -> list:
     return [q for s in protocol.script.sections for q in s.questions]
 
 
-def _field_catalog(protocol: ProtocolVersion) -> str:
+def _field_catalog(protocol: ProtocolVersion, interview: QueuedInterview) -> str:
     """Every field, the closed answer set for the ones that declare one, and
     which of them want content rather than a yes.
 
@@ -48,7 +49,7 @@ def _field_catalog(protocol: ProtocolVersion) -> str:
     """
 
     def described(q) -> str:
-        line = f"- {q.field_key} — {q.ask}"
+        line = f"- {q.field_key} — {render(q.ask, protocol, interview)}"
         if q.capture.type == "enum":
             line += f"\n  answer: one of {', '.join(q.capture.values)}"
         if q.expects_content:
@@ -82,16 +83,19 @@ def system_prompt(protocol: ProtocolVersion, interview: QueuedInterview) -> str:
     question in the other — there is only one breath, and the sentence in it
     was written knowing the field had landed.
 
-    Nothing per-patient beyond the first name enters it, so the cache prefix
-    stays stable across every interview running this protocol.
+    Nothing per-patient beyond the first name, the practitioner and the visit
+    date enters it (and only where the protocol's own words name them), so the
+    cache prefix is stable across interviews that share all three.
     """
     questions = _questions(protocol)
-    asked = "\n".join(f"- {q.ask} (records: {q.field_key})" for q in questions)
+    asked = "\n".join(
+        f"- {render(q.ask, protocol, interview)} (records: {q.field_key})" for q in questions
+    )
     concerns = _concern_catalog(protocol)
 
     lines = [
         f"You are a clinical intake assistant calling {interview.patient.first_name} "
-        f"on behalf of {protocol.clinician.name} at {protocol.clinician.practice}.",
+        f"on behalf of {practitioner(protocol, interview)} at {protocol.clinician.practice}.",
         f"This is {protocol.clinician.context}.",
         "",
         "Everything you say is spoken out loud on a phone call. Therefore:",
@@ -147,7 +151,7 @@ def system_prompt(protocol: ProtocolVersion, interview: QueuedInterview) -> str:
         "If asked for medical advice, say the practice will go through it with them.",
         "",
         "The fields to record:",
-        _field_catalog(protocol),
+        _field_catalog(protocol, interview),
     ]
 
     if any(q.expects_content for q in questions):

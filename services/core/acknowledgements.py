@@ -21,8 +21,8 @@ door.
 from typing import Any
 
 from services.core import db
-from services.core.reads import OWNED_BY, NotFound
-from shared.auth import CurrentUser
+from services.core.reads import NotFound
+from shared.auth import OWNED_BY, CurrentUser
 from shared.contracts.models import Acknowledgement
 
 #: One statement, and `coalesce` is what makes it idempotent.

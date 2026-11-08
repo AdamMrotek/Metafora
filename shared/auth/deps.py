@@ -3,8 +3,8 @@
 One rule holds this package together: **no route body ever writes
 `if user.role == ...`**. A role check that lives in a handler is a role check
 nobody can find later, and finding all of them is exactly what moving to rules
-over relationships (roadmap §6+) will require. So the decision is made here and
-the route only names which decision it wants.
+over relationships (roadmap §6+) will require. So the decision is made in
+`policy.py` and the route only names which action it wants.
 
 The dependency yields a `CurrentUser`, and the read functions in
 `services/core/reads.py` take it as a parameter. Identity reaching the SQL — not
@@ -17,14 +17,10 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 
+from shared.auth import policy
 from shared.auth.accounts import AccountSource, CurrentUser, Denied, DirectoryUnavailable
 from shared.auth.jwks import Jwks
 from shared.auth.verify import InvalidToken, verify
-
-#: Every role the seed may grant, and therefore every role that reads the
-#: clinical record. Named once so the day a third role appears is a change here
-#: rather than a search through three routers.
-READS_THE_RECORD = ("clinician", "admin")
 
 #: Said to a caller who brought nothing, or brought something we do not believe.
 #: Deliberately the same sentence for both: which check failed is not something
@@ -110,25 +106,44 @@ async def current_user(request: Request) -> CurrentUser:
         raise HTTPException(403, str(exc)) from exc
 
 
-def require_role(*roles: str):
-    """A FastAPI dependency admitting exactly these roles."""
-    allowed = set(roles)
+def require(action: str):
+    """A FastAPI dependency admitting exactly the roles `policy` grants this action.
+
+    The rule is looked up *now*, at import, so an action nobody defined is an
+    `UnknownAction` when the route is declared and not a hole discovered in use.
+    The guard carries `.action` so `tests/test_policy.py` can walk the app and
+    prove that every route which is not public names one.
+    """
+    policy.rule(action)
 
     async def guard(user: Annotated[CurrentUser, Depends(current_user)]) -> CurrentUser:
-        if user.role not in allowed:
-            wanted = ", ".join(sorted(allowed))
-            raise HTTPException(
-                403, f"{user.email} is a {user.role}; this needs one of: {wanted}"
-            )
+        if not policy.door_allows(user, action):
+            raise HTTPException(403, policy.denial(user, action))
         return user
 
+    guard.action = action  # type: ignore[attr-defined]
     return guard
 
 
-#: How a clinical route asks for the caller — as an annotation, so the role set
-#: is decided here and a handler only spells the name.
-#:
-#: This is the shape of the rule that replaces it. When authorisation becomes a
-#: question about a relationship rather than a role, this alias is what changes;
-#: the routes that use it do not.
-ClinicalReader = Annotated[CurrentUser, Depends(require_role(*READS_THE_RECORD))]
+def allow(action: str):
+    """The same, as an annotation: how a handler receives the caller.
+
+    `user: allow("flag.acknowledge")` is the door *and* the identity handed on to
+    the query -- identity must reach the SQL, not just the door.
+    """
+    return Annotated[CurrentUser, Depends(require(action))]
+
+
+def enforce(user: CurrentUser, action: str, resource: policy.Resource) -> None:
+    """The row check, for a handler that has the resource's attributes in hand.
+
+    Raises the same 403 the door does. This is a call into the policy, not a
+    role comparison: the decision is still made in `policy.py`.
+    """
+    if not policy.can(user, action, resource):
+        raise HTTPException(403, policy.denial(user, action, resource))
+
+
+#: The names handlers use most, so a router reads as what it is for.
+ClinicalReader = allow("record.read")
+SignedIn = allow("account.read")

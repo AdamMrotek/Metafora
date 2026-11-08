@@ -20,7 +20,7 @@ from typing import Any
 
 from services.agent.safety import SEVERITY
 from services.core import db
-from shared.auth import CurrentUser
+from shared.auth import OWNED_BY, CurrentUser
 from shared.contracts.models import (
     Escalation,
     ExperienceDay,
@@ -38,11 +38,8 @@ from shared.contracts.models import (
     TranscriptEvent,
 )
 
-#: The scope, in one place. A clinician sees their own patients and the unowned
-#: demo rows — the demo is the shared exhibit on a portfolio deployment, and
-#: hiding it from the only account that exists would leave the dashboard empty.
-#: Phase 5's dispatch is the only thing that sets an owner.
-OWNED_BY = "(p.clinician_email is null or p.clinician_email = $1)"
+#: The scope is `shared.auth.policy.OWNED_BY` -- imported, not restated, because
+#: a second copy of a permission is a second place to forget to change it.
 
 #: A review table is read a page at a time, and a route with no ceiling is one
 #: `select *` away from streaming the whole record over a phone connection.

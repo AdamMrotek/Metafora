@@ -17,21 +17,24 @@ from shared.auth.accounts import (
     PostgresAccounts,
 )
 from shared.auth.deps import (
-    READS_THE_RECORD,
     UNAUTHENTICATED,
     UNCONFIGURED,
     Authenticator,
     ClinicalReader,
+    SignedIn,
+    allow,
     configure,
     configured,
     current_user,
-    require_role,
+    enforce,
+    require,
 )
 from shared.auth.jwks import Jwks, UnknownKey
+from shared.auth.policy import OWNED_BY, actions_for, can
 from shared.auth.verify import Claims, InvalidToken, verify
 
 __all__ = [
-    "READS_THE_RECORD",
+    "OWNED_BY",
     "UNAUTHENTICATED",
     "UNCONFIGURED",
     "AccountSource",
@@ -44,10 +47,15 @@ __all__ = [
     "InvalidToken",
     "Jwks",
     "PostgresAccounts",
+    "SignedIn",
     "UnknownKey",
     "configure",
     "configured",
     "current_user",
-    "require_role",
+    "require",
+    "allow",
+    "enforce",
+    "can",
+    "actions_for",
     "verify",
 ]

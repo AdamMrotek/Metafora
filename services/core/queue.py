@@ -115,9 +115,11 @@ async def resolve_interview(token: str | None = None) -> QueuedInterview:
 #: the invitation is claimed rather than joined into that statement, because the
 #: statement that spends a link has to stay one conditional UPDATE.
 _BY_ID = """
-    select i.id, i.protocol_id, p.id as patient_id, p.first_name
+    select i.id, i.protocol_id, i.scheduled_for, p.id as patient_id, p.first_name,
+           a.display_name as practitioner
     from clinical.interviews i
     join clinical.patients p on p.id = i.patient_id
+    left join config.accounts a on a.email = i.dispatched_by
     where i.id = $1
 """
 
@@ -157,6 +159,8 @@ async def _by_invitation(token: str) -> QueuedInterview:
         id=row["id"],
         protocol_id=row["protocol_id"],
         patient=Patient(id=row["patient_id"], first_name=row["first_name"]),
+        practitioner=row["practitioner"],
+        scheduled_for=row["scheduled_for"],
     )
 
 

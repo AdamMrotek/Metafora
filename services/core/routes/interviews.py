@@ -10,10 +10,19 @@ that they inherit the same standing guard the reads do: a file split by
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
-from services.agent.config.protocol import OFFERED
-from services.core import acknowledgements, broadcaster, dispatch, invitations, ledger, reads, sse
+from services.agent.template import uses_visit_date
+from services.core import (
+    acknowledgements,
+    broadcaster,
+    dispatch,
+    invitations,
+    ledger,
+    protocols,
+    reads,
+    sse,
+)
 from services.core.db import pool
-from shared.auth import READS_THE_RECORD, ClinicalReader, require_role
+from shared.auth import ClinicalReader, allow, require
 from shared.contracts.models import (
     Acknowledgement,
     DispatchRequest,
@@ -36,7 +45,7 @@ from shared.contracts.models import (
 # membership test and not a second round trip.
 router = APIRouter(
     tags=["clinical"],
-    dependencies=[Depends(require_role(*READS_THE_RECORD))],
+    dependencies=[Depends(require("record.read"))],
 )
 
 
@@ -143,25 +152,27 @@ async def get_interview(
 
 
 @router.get("/protocols")
-async def list_protocols(_user: ClinicalReader) -> list[ProtocolOption]:
+async def list_protocols(_user: allow("protocol.offered")) -> list[ProtocolOption]:
     """What the composer's *what* field offers.
 
-    Read from `OFFERED` rather than from `config.protocols`, because that table
-    is seeded from the catalog on every boot and a protocol nothing has run yet
-    still has to be dispatchable — a fresh database has no interviews, so a list
-    derived from the review table would be empty exactly when it is needed.
+    Read from the registry's *offered* set, not from the review table: a protocol
+    nothing has run yet still has to be dispatchable, and a fresh database has no
+    interviews to derive a list from.
 
-    `OFFERED` and not `PROTOCOLS`, because the catalog keeps every version ever
-    published so old interviews stay readable, and a superseded one is not
-    something to offer a clinician composing a new call.
+    Offered and not merely published, because the catalog keeps every version
+    ever written so old interviews stay readable, and a superseded or withdrawn
+    one is not something to offer a clinician composing a new call.
     """
-    return [ProtocolOption(id=p.id, label=p.label) for p in OFFERED.values()]
+    return [
+        ProtocolOption(id=p.id, label=p.label, needs_visit_date=uses_visit_date(p))
+        for p in await protocols.offered()
+    ]
 
 
 @router.post("/interviews", status_code=201)
 async def dispatch_interview(
     body: DispatchRequest,
-    user: ClinicalReader,
+    user: allow("interview.dispatch"),
 ) -> InterviewSummary:
     """Queue a call for someone. Returns the row the review table draws for it.
 
@@ -183,7 +194,7 @@ async def dispatch_interview(
 @router.post("/interviews/{interview_id}/invitation")
 async def mint_invitation(
     interview_id: str,
-    user: ClinicalReader,
+    user: allow("invitation.mint"),
 ) -> Invitation:
     """The link for this interview — the live one if there is one, else a new one.
 
@@ -206,7 +217,7 @@ async def mint_invitation(
 @router.post("/interviews/{interview_id}/acknowledge")
 async def acknowledge_interview(
     interview_id: str,
-    user: ClinicalReader,
+    user: allow("flag.acknowledge"),
 ) -> Acknowledgement:
     """*I have this.* The only thing that clears a red flag off the band.
 
@@ -227,7 +238,7 @@ async def acknowledge_interview(
 async def sign_interview(
     interview_id: str,
     body: SignatureRequest,
-    user: ClinicalReader,
+    user: allow("interview.sign"),
 ) -> Signature:
     """Sign this interview, irreversibly, pinned to the ledger's head.
 

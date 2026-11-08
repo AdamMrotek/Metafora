@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { Account, Escalation } from '@metafora/contracts';
+import { can, homeFor, mayOpen } from './access.ts';
 import { post } from './api.ts';
 import { RecordProvider, useRecord } from './data.tsx';
 import { elapsed } from './format.ts';
-import { Link, useRoute } from './router.tsx';
+import { Link, navigate, useRoute } from './router.tsx';
 import { Dashboard } from './screens/Dashboard.tsx';
 import { Deployments } from './screens/Deployments.tsx';
 import { Interview } from './screens/Interview.tsx';
 import { Patients } from './screens/Patients.tsx';
+import { Studio } from './screens/Studio.tsx';
+import { StudioEditor } from './screens/StudioEditor.tsx';
 
 /**
  * The clinician portal.
@@ -18,28 +21,62 @@ import { Patients } from './screens/Patients.tsx';
  * question on the screen.
  */
 export function App({ account, onSignOut }: { account: Account; onSignOut: () => void }) {
-  return (
-    <RecordProvider>
-      <div className="app">
-        <Chrome account={account} onSignOut={onSignOut} />
-        <Rail />
-        <Screen account={account} />
-      </div>
-    </RecordProvider>
+  const shell = (
+    <div className="app">
+      <Chrome account={account} onSignOut={onSignOut} />
+      {/* The band and the shared record exist for whoever may read the record.
+          An author has no caseload, and would be sent a 403 for every refetch. */}
+      {can(account, 'record.read') && <Rail />}
+      <Screen account={account} />
+    </div>
   );
+  return can(account, 'record.read') ? <RecordProvider>{shell}</RecordProvider> : shell;
 }
 
 function Screen({ account }: { account: Account }) {
   const route = useRoute();
+  const home = homeFor(account);
+
+  // An address no screen answers goes home, replacing it in the history. So does
+  // the bare root for an account whose home is somewhere else: `/` is everyone's
+  // front door, and bouncing an author off a dashboard they never asked for is
+  // not the same as refusing them a page they did.
+  const bounce = route.name === 'notfound' || (route.name === 'dashboard' && home !== '/');
+  useEffect(() => {
+    if (bounce) navigate(home, { replace: true });
+  }, [bounce, home]);
+
+  if (bounce) return null;
+  // A screen this account may not open is said so, not silently bounced: they
+  // asked for a specific page, and "not for you" is the useful answer.
+  if (!mayOpen(account, route)) return <Forbidden home={home} />;
+
   if (route.name === 'interview') return <Interview id={route.id} signer={account.displayName} />;
   if (route.name === 'patients') return <Patients />;
   if (route.name === 'deployments') return <Deployments />;
+  if (route.name === 'studio') return <Studio />;
+  if (route.name === 'studio-edit') return <StudioEditor from={route.from} />;
   return <Dashboard />;
+}
+
+function Forbidden({ home }: { home: string }) {
+  return (
+    <div className="page">
+      <div className="greet">
+        <b>Not available to your account</b>
+        <span>
+          This page needs a permission you do not hold. <Link to={home}>Go to your start page</Link>
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function Chrome({ account, onSignOut }: { account: Account; onSignOut: () => void }) {
   const route = useRoute();
-  const on = (name: string) => (route.name === name ? { 'aria-current': 'page' as const } : {});
+  const on = (...names: string[]) =>
+    names.includes(route.name) ? { 'aria-current': 'page' as const } : {};
+  const reads = can(account, 'record.read');
 
   return (
     <div className="chrome">
@@ -47,23 +84,34 @@ function Chrome({ account, onSignOut }: { account: Account; onSignOut: () => voi
         metafora<span className="gradtext">.care</span>
       </span>
       <nav>
-        <Link to="/" {...on('dashboard')}>
-          Dashboard
-        </Link>
-        <Link to="/patients" {...on('patients')}>
-          Patients
-        </Link>
-        <Link to="/deployments" {...on('deployments')}>
-          Deployments
-        </Link>
+        {reads && (
+          <>
+            <Link to="/" {...on('dashboard')}>
+              Dashboard
+            </Link>
+            <Link to="/patients" {...on('patients')}>
+              Patients
+            </Link>
+            <Link to="/deployments" {...on('deployments')}>
+              Deployments
+            </Link>
+          </>
+        )}
+        {can(account, 'studio.read') && (
+          <Link to="/studio" {...on('studio', 'studio-edit')}>
+            Studio
+          </Link>
+        )}
       </nav>
       <span className="grow" />
-      <span
-        className="demo-chip"
-        title="Synthetic patients, on NHS test numbers. Two things are still drawn rather than recorded: the referral reason and the consent chip."
-      >
-        demo data
-      </span>
+      {reads && (
+        <span
+          className="demo-chip"
+          title="Synthetic patients, on NHS test numbers. Two things are still drawn rather than recorded: the referral reason and the consent chip."
+        >
+          demo data
+        </span>
+      )}
       <span className="chrome__me">
         <b>{account.displayName}</b>
       </span>

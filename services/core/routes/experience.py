@@ -13,7 +13,7 @@ right, and the day a survey exists only its writer is new.
 from fastapi import APIRouter, Depends
 
 from services.core import reads
-from shared.auth import READS_THE_RECORD, ClinicalReader, require_role
+from shared.auth import ClinicalReader, require
 from shared.contracts.models import ExperienceRange, ExperienceSummary
 
 # The guard is declared twice on purpose. On the router it is the standing
@@ -24,7 +24,7 @@ from shared.contracts.models import ExperienceRange, ExperienceSummary
 # membership test and not a second round trip.
 router = APIRouter(
     tags=["clinical"],
-    dependencies=[Depends(require_role(*READS_THE_RECORD))],
+    dependencies=[Depends(require("record.read"))],
 )
 
 
